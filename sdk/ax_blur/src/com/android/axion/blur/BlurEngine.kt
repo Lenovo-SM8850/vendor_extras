@@ -86,6 +86,7 @@ open class BlurEngine @JvmOverloads constructor(
     private val sourceBlurNode = RenderNode("AxBlurSource")
     private val defaultKey = Any()
     private val drawables = ArrayMap<Any, BackgroundBlurDrawable>()
+    private val preparedRegions = ArrayMap<Any, PreparedRegion>()
     private val drawableAlphaStates = ArrayMap<Any, DrawableAlphaState>()
     private val resolvedDrawableAlphas = ArrayMap<Any, Int>()
     private val trackedStates = ArrayMap<View, ViewFrameState>()
@@ -344,6 +345,7 @@ open class BlurEngine @JvmOverloads constructor(
     }
 
     fun dispose() {
+        preparedRegions.keys.toList().forEach(::removeRegion)
         view.removeOnAttachStateChangeListener(attachListener)
         onDetachedFromWindow()
     }
@@ -644,6 +646,94 @@ open class BlurEngine @JvmOverloads constructor(
         }
         lastDrawSucceeded = true
         return true
+    }
+
+    private class PreparedRegion(val drawable: BackgroundBlurDrawable) {
+        val marker =
+            RenderNode("AxBlurRegion").apply {
+                addPositionUpdateListener(drawable.mPositionUpdateListener)
+            }
+        val path = Path()
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC)
+            }
+        var active = false
+    }
+
+    fun prepareRegion(key: Any, frame: AxBlurRegionFrame) {
+        val r = frame.rectPx
+        val valid =
+            r.left.isFinite() &&
+                r.top.isFinite() &&
+                r.right.isFinite() &&
+                r.bottom.isFinite() &&
+                frame.alpha.isFinite() &&
+                frame.corners.localPx.values.all { it.isFinite() && it >= 0f } &&
+                frame.corners.surfacePx.values.all { it.isFinite() && it >= 0f }
+        val active =
+            valid &&
+                !r.isEmpty &&
+                frame.alpha > 0f &&
+                enabled &&
+                globalBlurEnabled &&
+                !AxBlurSupport.isBlurDisabled() &&
+                blurRadiusPx > 0f &&
+                AxBlurSupport.supportsCrossWindowBlur()
+        if (!active) {
+            preparedRegions[key]?.let {
+                it.active = false
+                hideDrawable(it.drawable)
+            }
+            return
+        }
+        val state =
+            preparedRegions[key]
+                ?: view.viewRootImpl
+                    ?.createBackgroundBlurDrawable()
+                    ?.let { PreparedRegion(it) }
+                    ?.also { preparedRegions[key] = it }
+                ?: return
+        state.active = true
+        val d = state.drawable
+        d.setVisible(true, false)
+        d.setBlurRadius((blurRadiusPx * frame.alpha.coerceIn(0f, 1f)).roundToInt())
+        d.alpha = (frame.alpha.coerceIn(0f, 1f) * 255).roundToInt()
+        val c = frame.corners.surfacePx.values
+        d.setCornerRadius(c[0], c[1], c[2], c[3], c[6], c[7], c[4], c[5])
+        state.marker.setPosition(
+            kotlin.math.floor(r.left).toInt(),
+            kotlin.math.floor(r.top).toInt(),
+            kotlin.math.ceil(r.right).toInt(),
+            kotlin.math.ceil(r.bottom).toInt(),
+        )
+        if (!state.marker.hasDisplayList()) state.marker.endRecordingAfterEmptyBegin()
+        state.path.reset()
+        state.path.addRoundRect(r, frame.corners.localPx.values, Path.Direction.CW)
+        state.paint.color = overlayColor
+        invalidateHost()
+    }
+
+    private fun RenderNode.endRecordingAfterEmptyBegin() {
+        beginRecording()
+        endRecording()
+    }
+
+    fun drawPreparedRegion(canvas: Canvas, key: Any): Boolean {
+        val state = preparedRegions[key] ?: return false
+        if (!state.active) return true
+        if (!canvas.isHardwareAccelerated) return false
+        canvas.drawPath(state.path, state.paint)
+        canvas.drawRenderNode(state.marker)
+        return true
+    }
+
+    fun removeRegion(key: Any) {
+        preparedRegions.remove(key)?.let {
+            hideDrawable(it.drawable)
+            it.marker.removePositionUpdateListener(it.drawable.mPositionUpdateListener)
+            it.marker.discardDisplayList()
+        }
     }
 
     private fun drawCrossWindowBlur(
@@ -1393,6 +1483,7 @@ open class BlurEngine @JvmOverloads constructor(
     }
 
     fun clear() {
+        preparedRegions.keys.toList().forEach(::removeRegion)
         clearCrossWindowBlur()
         trackedStates.clear()
         sourceView = null
