@@ -73,6 +73,11 @@ import com.android.axion.blur.settings.AxBackdropBlurSettingsSpec
 import com.android.axion.kotlin.settings.SettingsFlow
 import com.android.axion.kotlin.settings.SettingsType
 import kotlin.math.roundToInt
+import android.view.Choreographer
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
 
 val LocalAxBlurEnabled = staticCompositionLocalOf { true }
 
@@ -173,6 +178,8 @@ fun AxBlurSurface(
     contentAlignment: Alignment = Alignment.TopStart,
     alpha: Float = 1f,
     highlight: Brush? = null,
+    region: AxBlurRegion? = null,
+    propagateMinConstraints: Boolean = false,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val resolvedSurfaceColor = surfaceColor ?: AxBlurSurfaceDefaults.surfaceColor()
@@ -189,8 +196,10 @@ fun AxBlurSurface(
                 alpha = alpha,
                 highlight = highlight,
                 shape = shape,
+                region = region,
             ),
         contentAlignment = contentAlignment,
+        propagateMinConstraints = propagateMinConstraints,
         content = content,
     )
 }
@@ -206,6 +215,7 @@ fun Modifier.axBlurBackground(
     highlight: Brush? = null,
     highlightWidth: Dp = AxBlurSurfaceDefaults.HighlightWidth,
     shape: Shape? = null,
+    region: AxBlurRegion? = null,
 ): Modifier {
     val density = LocalDensity.current
     val view = LocalView.current
@@ -235,7 +245,48 @@ fun Modifier.axBlurBackground(
         blur.setEnabled(blurEnabled)
     }
 
-    return axBlurFrameTracking(blurEnabled).drawWithContent {
+    var regionSize by remember(region) { mutableStateOf(IntSize.Zero) }
+    var preparedSize by remember(region) { mutableStateOf(IntSize.Zero) }
+    var preparedFrame by remember(region) { mutableLongStateOf(0L) }
+    val currentSize = androidx.compose.runtime.rememberUpdatedState(regionSize)
+    val currentEnabled = androidx.compose.runtime.rememberUpdatedState(blurEnabled)
+    val currentTint = androidx.compose.runtime.rememberUpdatedState(tintArgb)
+    DisposableEffect(blur, region) {
+        val choreographer = Choreographer.getInstance()
+        var running = true
+        val callback =
+            object : Runnable {
+                override fun run() {
+                    if (!running || region == null) return
+                    val size = currentSize.value
+                    blur.setEnabled(currentEnabled.value)
+                    blur.setOverlayColor(currentTint.value)
+                    if (size.width > 0 && size.height > 0) {
+                        blur.prepareRegion(region, region.provider(size))
+                        preparedSize = size
+                        preparedFrame++
+                    }
+                    choreographer.postCallback(
+                        Choreographer.CALLBACK_INSETS_ANIMATION,
+                        this,
+                        region,
+                    )
+                }
+            }
+        if (region != null)
+            choreographer.postCallback(Choreographer.CALLBACK_INSETS_ANIMATION, callback, region)
+        onDispose {
+            running = false
+            choreographer.removeCallbacks(Choreographer.CALLBACK_INSETS_ANIMATION, callback, region)
+            if (region != null) blur.removeRegion(region)
+        }
+    }
+    val tracking =
+        if (region == null) axBlurFrameTracking(blurEnabled) else onSizeChanged { regionSize = it }
+    return tracking.drawWithContent {
+        if (region != null && (preparedFrame == 0L || regionSize != preparedSize))
+            return@drawWithContent
+
         val width = size.width.roundToInt()
         val height = size.height.roundToInt()
         // A non-null shape draws the blur and the fallback with its own outline, so per-corner
@@ -252,7 +303,9 @@ fun Modifier.axBlurBackground(
             blur.setOverlayColor(tintArgb)
             var result = false
             drawIntoCanvas { canvas ->
-                result = when (outline) {
+                result = if (region != null) {
+                    blur.drawPreparedRegion(canvas.nativeCanvas, region)
+                } else when (outline) {
                     is Outline.Rounded -> {
                         val rect = outline.roundRect
                         cornerRadii[0] = rect.topLeftCornerRadius.x
