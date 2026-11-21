@@ -699,6 +699,7 @@ open class BlurEngine @JvmOverloads constructor(
         d.setVisible(true, false)
         d.setBlurRadius((blurRadiusPx * frame.alpha.coerceIn(0f, 1f)).roundToInt())
         d.alpha = (frame.alpha.coerceIn(0f, 1f) * 255).roundToInt()
+        d.setMaterial(frame.material)
         val c = frame.corners.surfacePx.values
         d.setCornerRadius(c[0], c[1], c[2], c[3], c[6], c[7], c[4], c[5])
         state.marker.setPosition(
