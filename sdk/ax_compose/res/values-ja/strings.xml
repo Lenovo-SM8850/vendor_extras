@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="long_press_to_reset">長押しでリセット</string>
+    <string name="ax_color_picker_title">カラーピッカー</string>
+    <string name="ax_color_picker_defaults">デフォルト</string>
+    <string name="ax_color_picker_hue">色相</string>
+    <string name="ax_color_picker_saturation">彩度</string>
+    <string name="ax_color_picker_brightness">明度</string>
+    <string name="ax_color_picker_cancel">キャンセル</string>
+    <string name="ax_color_picker_apply">適用</string>
+    <string name="switch_state_on">オン</string>
+    <string name="switch_state_off">オフ</string>
+    <string name="reset_to_default">デフォルトに戻す</string>
+</resources>

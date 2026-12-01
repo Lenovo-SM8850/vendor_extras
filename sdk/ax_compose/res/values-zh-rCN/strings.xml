@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="long_press_to_reset">长按重置</string>
+    <string name="ax_color_picker_title">取色器</string>
+    <string name="ax_color_picker_defaults">默认</string>
+    <string name="ax_color_picker_hue">色相</string>
+    <string name="ax_color_picker_saturation">饱和度</string>
+    <string name="ax_color_picker_brightness">亮度</string>
+    <string name="ax_color_picker_cancel">取消</string>
+    <string name="ax_color_picker_apply">应用</string>
+    <string name="switch_state_on">开启</string>
+    <string name="switch_state_off">关闭</string>
+    <string name="reset_to_default">恢复默认</string>
+</resources>
